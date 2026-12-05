@@ -97,6 +97,26 @@ async def serve_app(app_id: str):
     return FileResponse(path, media_type="text/html")
 
 
+@app.get("/debug-outbound")
+async def debug_outbound():
+    """Diagnostic: can this container reach api.telegram.org?
+
+    Returns getMe (public bot username/id) on success, or the error.
+    Temporary — remove once outbound is verified working.
+    """
+    if not BOT_TOKEN:
+        return {"ok": False, "error": "bot token not configured"}
+    try:
+        api = TelegramApi(BOT_TOKEN)
+        try:
+            me = await api.get_me()
+        finally:
+            await api.close()
+        return {"ok": True, "getMe": me.get("result", {})}
+    except Exception as exc:  # noqa: BLE001 — diagnostic endpoint
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
 @app.post("/webhook")
 async def webhook(
     request: Request,

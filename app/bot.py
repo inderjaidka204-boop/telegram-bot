@@ -33,7 +33,19 @@ def make_http_client(timeout: float = 30) -> httpx.AsyncClient:
     """
     import ssl
 
-    context = ssl.create_default_context()
+    # TLS trust: prefer certifi's CA bundle (ships with httpx, so it is
+    # always present) — the deployed slim image may not carry the system
+    # CA bundle, and without a CA bundle every outbound HTTPS call fails
+    # certificate verification (that silently broke all bot replies: the
+    # webhook returned 200 but every sendMessage died in the background
+    # task). Fall back to the system default context when certifi is
+    # unavailable.
+    try:
+        import certifi
+
+        context = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        context = ssl.create_default_context()
     egress_ca = "/etc/ssl/certs/hatch-egress-ca.pem"
     if os.path.exists(egress_ca):
         try:
