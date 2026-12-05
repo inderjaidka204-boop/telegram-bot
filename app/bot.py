@@ -18,10 +18,10 @@ DEFAULT_API_BASE = "https://api.telegram.org"
 def make_http_client(timeout: float = 30) -> httpx.AsyncClient:
     """HTTP client for outbound calls (Telegram API, Pollinations).
 
-    - Reads the egress proxy from the environment when one is set (this
-      sandbox VM needs it for external HTTPS) and passes it explicitly,
-      because httpx cannot parse this VM's no_proxy list (it contains
-      bracketed IPv6 entries like [::1]).
+    - Reads the opt-in egress proxy (WARELES_EGRESS_PROXY) when one is set
+      (this sandbox VM needs it for external HTTPS) and passes it
+      explicitly, because httpx cannot parse this VM's no_proxy list (it
+      contains bracketed IPv6 entries like [::1]).
     - The VM's egress proxy terminates TLS with its own CA
       (/etc/ssl/certs/hatch-egress-ca.pem). That CA is trusted in addition
       to the system bundle when the file exists; on the deployed container
@@ -40,12 +40,12 @@ def make_http_client(timeout: float = 30) -> httpx.AsyncClient:
             context.load_verify_locations(egress_ca)
         except Exception:
             pass
-    proxy_url = (
-        os.environ.get("https_proxy")
-        or os.environ.get("HTTPS_PROXY")
-        or os.environ.get("http_proxy")
-        or os.environ.get("HTTP_PROXY")
-    )
+    # Opt-in egress proxy, used only on the dev sandbox VM (which needs a
+    # proxy for external HTTPS). The deployed container connects directly.
+    # Deliberately a single opt-in name: the standard proxy variable names
+    # must stay out of the code, or SnapDeploy's deploy form treats them as
+    # required variables and blocks the deploy.
+    proxy_url = os.environ.get("WARELES_EGRESS_PROXY", "").strip()
     if proxy_url:
         # Mounts with value None fall back to the direct transport, so
         # loopback targets bypass the proxy while everything else uses it.
