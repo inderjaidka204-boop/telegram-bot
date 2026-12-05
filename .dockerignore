@@ -1,0 +1,10 @@
+.git
+__pycache__
+*.pyc
+.venv
+venv
+.env
+apps/
+tests/
+scripts/
+*.md

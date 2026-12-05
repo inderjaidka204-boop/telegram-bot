@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Saaya — Aaj ki Kahani</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--tg-theme-bg-color, #0d0d12);
+    color: var(--tg-theme-text-color, #f2f2f2);
+    padding: 20px 18px 28px;
+  }
+  .card {
+    background: var(--tg-theme-secondary-bg-color, #1a1a22);
+    border-radius: 16px;
+    padding: 18px;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { opacity: .7; font-size: 13px; margin-bottom: 14px; }
+  .story { font-size: 16px; line-height: 1.6; white-space: pre-wrap; }
+  button {
+    display: block;
+    width: 100%;
+    margin-top: 16px;
+    padding: 14px;
+    font-size: 16px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--tg-theme-button-color, #e63946);
+    color: var(--tg-theme-button-text-color, #fff);
+    cursor: pointer;
+  }
+  button.ghost {
+    background: transparent;
+    border: 1px solid var(--tg-theme-hint-color, #888);
+    color: var(--tg-theme-text-color, #f2f2f2);
+  }
+  #status { text-align: center; margin-top: 12px; font-size: 13px; opacity: .8; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>👻 Saaya — Aaj ki Kahani</h1>
+  <div class="sub">Demo Mini App • Wareles bot se bani</div>
+  <div class="story" id="story"></div>
+  <button id="send">Bot ko bhejo 📩</button>
+  <button class="ghost" id="close">Band karo</button>
+  <div id="status"></div>
+</div>
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  // Ek chhoti kahani — din ke hisaab se badalti hai.
+  const stories = [
+    "Raat ke 12:13 baj rahe the. Phone baja — apne hi number se call. Dusri taraf se awaaz aayi, meri apni awaaz: 'peeche mat dekhna.'",
+    "Kuaan ab bhi wahi hai. Gaon wale kehte hain, raat ko uske paas se guzro to koi naam lekar pukarta hai — tumhara apna naam.",
+    "Bhangarh ke kila mein suraj dhalne ke baad jo ruk gaya, woh wapas nahi aaya. Guard ne sirf ek cheez kahi: 'andar se awaaz aayi thi — wapas aao.'"
+  ];
+  const today = new Date().getDate();
+  document.getElementById('story').textContent = stories[today % stories.length];
+
+  document.getElementById('send').addEventListener('click', () => {
+    const status = document.getElementById('status');
+    if (tg) {
+      tg.sendData(JSON.stringify({ action: 'story_liked', day: today }));
+      status.textContent = 'Bhej diya! ✅';
+    } else {
+      status.textContent = 'Ye button Telegram ke andar hi kaam karta hai.';
+    }
+  });
+  document.getElementById('close').addEventListener('click', () => {
+    if (tg) tg.close();
+    else window.close();
+  });
+</script>
+</body>
+</html>
