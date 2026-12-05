@@ -84,7 +84,16 @@ class TelegramApi:
             raise ValueError("Telegram bot token is empty")
         self.token = token
         # Test-only override: point the API at a local fake server.
+        # NOTE: SnapDeploy's deploy form injected the literal default NAME
+        # ("DEFAULT_API_BASE") as this variable's value in the container,
+        # so any value that is not a real URL must be ignored — otherwise
+        # every API call fails with "missing protocol" and the bot never
+        # replies (while the webhook still returns 200, hiding the fault).
         api_base = os.environ.get("TELEGRAM_API_BASE", DEFAULT_API_BASE).rstrip("/")
+        if not (
+            api_base.startswith("http://") or api_base.startswith("https://")
+        ):
+            api_base = DEFAULT_API_BASE
         self.base_url = f"{api_base}/bot{token}"
         self._client = client or make_http_client(30)
 
