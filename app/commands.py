@@ -9,7 +9,7 @@ Every handler gets (message, api, ctx, arg):
 
 from __future__ import annotations
 
-from . import maker
+from . import maker, universe
 
 COMMANDS: dict[str, object] = {}
 
@@ -31,6 +31,11 @@ START_TEXT = (
     "/make <idea> — idea se Mini App banao\n"
     "/help — saare commands aur limits\n"
     "/ping — bot zinda hai ya nahi, check karo\n\n"
+    "Universe — Telegram ki duniya dhoondo:\n"
+    "/search <word> — bot/channel dhoondo (jaise /search music)\n"
+    "/bots — best bots, category-wise\n"
+    "/channels — best channels\n"
+    "/new — aaj ke naye bots (storebot.me se, live)\n\n"
     "Seedha idea likh kar bhej do — command likhne ki zaroorat nahi. "
     "Bas ek baat: ye simple single-page web apps banata hai, bade native "
     "apps nahi."
@@ -42,6 +47,11 @@ HELP_TEXT = (
     "/make <idea> — idea se Mini App banao (jaise: /make ek tip calculator)\n"
     "/help — ye list\n"
     "/ping — bot alive check\n\n"
+    "Universe — Telegram ki duniya dhoondo:\n"
+    "/search <word> — catalog mein bot/channel dhoondo (jaise /search music)\n"
+    "/bots — categories ke best bots\n"
+    "/channels — best channels\n"
+    "/new — storebot.me se aaj ke naye bots (live)\n\n"
     "Bina command ke bhi idea bhej sakte ho — jo bhi message bhejoge, "
     "use idea maan kar Mini App ban jayegi.\n\n"
     "Honest limits:\n"
@@ -51,7 +61,10 @@ HELP_TEXT = (
     "bolega 'Free AI limit — thoda ruk kar dobara try karo', banne ka natak "
     "nahi karega.\n"
     "- Bani hui apps is server par tab tak rehti hain jab tak server chalta "
-    "hai; free hosting sone/restart par purani apps khatam ho sakti hain."
+    "hai; free hosting sone/restart par purani apps khatam ho sakti hain.\n"
+    "- Universe catalog mein chune hue mashhoor bots/channels hain; /new "
+    "storebot.me se live laata hai — agar site na khule to bot seedha "
+    "bata dega, list banane ka natak nahi karega."
 )
 
 
@@ -82,6 +95,83 @@ async def cmd_make(message, api, ctx, arg):
         )
         return
     await maker.handle_idea(chat_id, idea, api, ctx)
+
+
+@command("search")
+async def cmd_search(message, api, ctx, arg):
+    chat_id = message["chat"]["id"]
+    query = (arg or "").strip()
+    if not query:
+        await api.send_message(
+            chat_id,
+            "Kya dhoondu? Jaise: /search music\nYa /search game, /search news likho.",
+        )
+        return
+    entries = universe.search_catalog(universe.load_catalog(), query, limit=8)
+    if not entries:
+        await api.send_message(
+            chat_id,
+            f"'{query}' ke liye kuch nahi mila.\n"
+            "Doosra word try karo — jaise /search music, /search game, "
+            "/search news. Ya /bots se categories dekho.",
+        )
+        return
+    lines = [f"'{query}' — {len(entries)} mile:\n"] + [
+        universe.format_entry(e) for e in entries
+    ]
+    await api.send_message(chat_id, "\n\n".join(lines))
+
+
+@command("bots")
+async def cmd_bots(message, api, ctx, arg):
+    chat_id = message["chat"]["id"]
+    entries = [e for e in universe.load_catalog() if e["kind"] == "bot"]
+    if not entries:
+        await api.send_message(
+            chat_id,
+            "Catalog abhi khaali hai — thodi der baad /bots dobara try karo.",
+        )
+        return
+    await api.send_message(
+        chat_id,
+        universe.format_by_category(entries, per_category=2, header="Bots — category-wise:"),
+    )
+
+
+@command("channels")
+async def cmd_channels(message, api, ctx, arg):
+    chat_id = message["chat"]["id"]
+    entries = [e for e in universe.load_catalog() if e["kind"] == "channel"]
+    if not entries:
+        await api.send_message(
+            chat_id,
+            "Catalog abhi khaali hai — thodi der baad /channels dobara try karo.",
+        )
+        return
+    await api.send_message(
+        chat_id,
+        universe.format_by_category(
+            entries, per_category=3, header="Channels — category-wise:"
+        ),
+    )
+
+
+@command("new")
+async def cmd_new(message, api, ctx, arg):
+    chat_id = message["chat"]["id"]
+    await api.send_message(chat_id, "Naye bots dhoond raha hoon... ⏳\n(storebot.me se)")
+    entries = await universe.fetch_new_bots(ctx.get("http_client"))
+    if not entries:
+        await api.send_message(
+            chat_id,
+            "Storebot.me abhi nahi khula — naye bots nahi mile.\n"
+            "Thodi der baad /new dobara try karo.",
+        )
+        return
+    lines = ["Naye bots (storebot.me — Recently Added):\n"] + [
+        universe.format_entry(e) for e in entries
+    ]
+    await api.send_message(chat_id, "\n\n".join(lines))
 
 
 async def dispatch_update(update: dict, api, ctx) -> None:
