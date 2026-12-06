@@ -35,7 +35,7 @@ START_TEXT = (
     "/search <word> — bot/channel dhoondo (jaise /search music)\n"
     "/bots — best bots, category-wise\n"
     "/channels — best channels\n"
-    "/new — aaj ke naye bots (storebot.me se, live)\n\n"
+    "/new — aaj ke naye bots (TGbox se, live)\n\n"
     "Seedha idea likh kar bhej do — command likhne ki zaroorat nahi. "
     "Bas ek baat: ye simple single-page web apps banata hai, bade native "
     "apps nahi."
@@ -51,7 +51,7 @@ HELP_TEXT = (
     "/search <word> — catalog mein bot/channel dhoondo (jaise /search music)\n"
     "/bots — categories ke best bots\n"
     "/channels — best channels\n"
-    "/new — storebot.me se aaj ke naye bots (live)\n\n"
+    "/new — TGbox se aaj ke naye bots (live)\n\n"
     "Bina command ke bhi idea bhej sakte ho — jo bhi message bhejoge, "
     "use idea maan kar Mini App ban jayegi.\n\n"
     "Honest limits:\n"
@@ -63,7 +63,7 @@ HELP_TEXT = (
     "- Bani hui apps is server par tab tak rehti hain jab tak server chalta "
     "hai; free hosting sone/restart par purani apps khatam ho sakti hain.\n"
     "- Universe catalog mein chune hue mashhoor bots/channels hain; /new "
-    "storebot.me se live laata hai — agar site na khule to bot seedha "
+    "TGbox se live laata hai — agar site na khule to bot seedha "
     "bata dega, list banane ka natak nahi karega."
 )
 
@@ -159,16 +159,16 @@ async def cmd_channels(message, api, ctx, arg):
 @command("new")
 async def cmd_new(message, api, ctx, arg):
     chat_id = message["chat"]["id"]
-    await api.send_message(chat_id, "Naye bots dhoond raha hoon... ⏳\n(storebot.me se)")
+    await api.send_message(chat_id, "Naye bots dhoond raha hoon... ⏳\n(TGbox se)")
     entries = await universe.fetch_new_bots(ctx.get("http_client"))
     if not entries:
         await api.send_message(
             chat_id,
-            "Storebot.me abhi nahi khula — naye bots nahi mile.\n"
+            "TGbox list abhi nahi khuli — naye bots nahi mile.\n"
             "Thodi der baad /new dobara try karo.",
         )
         return
-    lines = ["Naye bots (storebot.me — Recently Added):\n"] + [
+    lines = ["Naye bots (TGbox — Recently Added):\n"] + [
         universe.format_entry(e) for e in entries
     ]
     await api.send_message(chat_id, "\n\n".join(lines))

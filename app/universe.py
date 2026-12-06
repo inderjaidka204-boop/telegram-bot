@@ -6,22 +6,26 @@ Two sources, no new dependencies (stdlib + httpx only):
    channels. Every username was checked live on t.me (or is a very famous
    official account). Loads lazily and never crashes the bot if the file is
    missing or broken — it just yields an empty catalog.
-2. Live "new bots" from storebot.me (the public bot directory): /new fetches
-   the directory's homepage and parses the Recently Added bots. If the fetch
-   fails or nothing parses, the caller gets an empty list and must say so
-   plainly — never fake a list, never invent bots.
+2. Live "new bots" from the TGbox awesome-telegram README (regenerated
+   daily): /new fetches the raw README and parses the "Recently added"
+   table, keeping only bot rows, newest first. If the fetch fails or
+   nothing parses, the caller gets an empty list and must say so plainly
+   — never fake a list, never invent bots.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 CATALOG_PATH = Path(__file__).resolve().parent.parent / "data" / "universe.json"
 
-STOREBOT_URL = "https://storebot.me/"
-STOREBOT_USER_AGENT = (
+TGBOX_README_URL = (
+    "https://raw.githubusercontent.com/TGrpg/awesome-telegram/main/README.md"
+)
+TGBOX_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 )
@@ -42,9 +46,13 @@ CATEGORY_ORDER = [
 # Telegram usernames are 5-32 chars for new accounts, but short legacy ones
 # exist (vid, gif, imdb, NASA, wiki, Like, Vote, pic, ndtv) — allow 3-32.
 _USERNAME_RE = re.compile(r"[A-Za-z0-9_]{3,32}")
-_STOREBOT_LINK_RE = re.compile(r"(?:t\.me|telegram\.me)/([A-Za-z0-9_]{5,32})")
-# Links on the directory's own pages that are not bots.
-_SKIP_USERNAMES = {"storebot"}
+# TGbox detail link: https://tgbox.cc/en/detail/<slug>/
+_TGBOX_DETAIL_RE = re.compile(r"tgbox\.cc/en/detail/([^/\)\s]+)/?")
+# First cell of a Recently-added row: | [Name](https://tgbox.cc/.../detail/<slug>/) |
+_TGBOX_ROW_LINK_RE = re.compile(
+    r"^\|\s*\[(?P<name>[^\]]+)\]\((?P<link>[^)]+)\)\s*\|"
+)
+_DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
 _CACHE: dict[str, list] = {}
 
@@ -115,7 +123,13 @@ def search_catalog(entries: list, query: str, limit: int = 8) -> list:
 
 
 def format_entry(entry: dict) -> str:
-    """One entry: 'Name — @username — one line' + tappable t.me link."""
+    """One entry: 'Name — @username — one line' + tappable link.
+
+    Entries with an explicit "url" (TGbox fallback for slugs that are not
+    valid Telegram usernames) link there instead of t.me/<username>.
+    """
+    if entry.get("url"):
+        return f"{entry['name']} — {entry['desc']}\n{entry['url']}"
     return (
         f"{entry['name']} — @{entry['username']} — {entry['desc']}\n"
         f"https://t.me/{entry['username']}"
@@ -138,54 +152,108 @@ def format_by_category(entries: list, per_category: int = 2, header: str = "") -
     return "\n\n".join(parts)
 
 
-def _display_name(username: str) -> str:
-    name = re.sub(r"_?bot$", "", username, flags=re.IGNORECASE)
-    name = name.replace("_", " ").strip()
-    return name.title() if name else username
+def _parse_tgbox_row(line: str) -> dict | None:
+    """Parse one Recently-added table row, or None if it is not a bot row.
 
-
-def parse_new_bots(html: str, limit: int = 10) -> list:
-    """Parse storebot.me homepage HTML for Recently Added bots.
-
-    Looks for t.me/<username> links, scoped to the 'Recently Added' section
-    when it is present. Names are derived from usernames (the directory page
-    gives no separate name field in the links). Returns [] if nothing parses.
+    Row format:
+    | [Name](https://tgbox.cc/en/detail/<slug>/) | bot · <Category> |
+      <Listed YYYY-MM-DD> | <About> |
+    The TGbox detail slug matches the @username; when it cannot be a valid
+    Telegram username the entry links to the TGbox detail page instead.
     """
-    if not isinstance(html, str) or not html:
+    match = _TGBOX_ROW_LINK_RE.match(line.strip())
+    if not match:
+        return None
+    name = match.group("name").strip().removesuffix("✔️").strip()
+    slug_match = _TGBOX_DETAIL_RE.search(match.group("link"))
+    if not slug_match or not name:
+        return None
+    slug = slug_match.group(1)
+    rest = line[match.end():].split("|")
+    if len(rest) < 3:
+        return None
+    kind_category = rest[0].strip()
+    kind = kind_category.split("·", 1)[0].strip().lower()
+    if kind != "bot":
+        return None
+    category = (
+        kind_category.split("·", 1)[1].strip()
+        if "·" in kind_category
+        else "new"
+    )
+    date_match = _DATE_RE.search(rest[1])
+    if not date_match:
+        return None
+    try:
+        listed = date(int(date_match.group(1)), int(date_match.group(2)),
+                      int(date_match.group(3)))
+    except ValueError:
+        return None
+    about = " | ".join(part.strip() for part in rest[2:]).strip()
+    desc = about or "TGbox par naya add hua bot."
+    if len(desc) > 120:
+        desc = desc[:117].rstrip() + "…"
+    entry: dict = {
+        "username": slug,
+        "name": name,
+        "kind": "bot",
+        "category": category or "new",
+        "desc": desc,
+        "_listed": listed,
+    }
+    if not _USERNAME_RE.fullmatch(slug):
+        entry["url"] = f"https://tgbox.cc/en/detail/{slug}/"
+    return entry
+
+
+def parse_new_bots(text: str, limit: int = 8) -> list:
+    """Parse the TGbox awesome-telegram README for Recently Added bots.
+
+    Scopes to the '🆕 Recently added' section (stops at the next '## '
+    heading), keeps only bot rows, sorts by Listed date desc, takes the
+    top `limit`. Returns [] if nothing parses.
+    """
+    if not isinstance(text, str) or not text:
         return []
-    idx = html.lower().find("recently added")
-    section = html[idx:] if idx >= 0 else html
+    lines = text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if "recently added" in line.lower():
+            start = i
+            break
+    if start is None:
+        return []
     seen: set[str] = set()
     out: list = []
-    for match in _STOREBOT_LINK_RE.finditer(section):
-        username = match.group(1)
-        key = username.lower()
-        if key in seen or key in _SKIP_USERNAMES:
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            break
+        if not stripped.startswith("|"):
+            continue
+        entry = _parse_tgbox_row(stripped)
+        if entry is None:
+            continue
+        key = str(entry["username"]).lower()
+        if key in seen:
             continue
         seen.add(key)
-        out.append(
-            {
-                "username": username,
-                "name": _display_name(username),
-                "kind": "bot",
-                "category": "new",
-                "desc": "Storebot.me par naya add hua bot.",
-            }
-        )
-        if len(out) >= limit:
-            break
-    return out
+        out.append(entry)
+    out.sort(key=lambda e: e["_listed"], reverse=True)
+    for entry in out:
+        entry.pop("_listed", None)
+    return out[:limit]
 
 
-async def fetch_new_bots(client, url: str = STOREBOT_URL, limit: int = 10) -> list:
-    """Fetch the directory's new-bots page live. [] on any failure."""
+async def fetch_new_bots(client, url: str = TGBOX_README_URL, limit: int = 8) -> list:
+    """Fetch the TGbox README live. [] on any failure."""
     get = getattr(client, "get", None)
     if get is None:
         return []
     try:
         resp = await get(
             url,
-            headers={"User-Agent": STOREBOT_USER_AGENT},
+            headers={"User-Agent": TGBOX_USER_AGENT},
             timeout=30,
             follow_redirects=True,
         )

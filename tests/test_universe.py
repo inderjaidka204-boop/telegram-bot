@@ -142,34 +142,74 @@ def test_search_caps_at_limit():
 
 # --- /new parsing + fetching ----------------------------------------------
 
-STOREBOT_HTML = """
-<html><body><h2>Recently Added</h2>
-<div class="bot-card"><a href="https://t.me/coolquiz_bot">Cool Quiz</a></div>
-<div class="bot-card"><a href="https://t.me/snakegamebot">Snake Game</a></div>
-<div class="bot-card"><a href="https://t.me/coolquiz_bot">Cool Quiz again</a></div>
-<div class="bot-card"><a href="https://t.me/storebot">Storebot itself</a></div>
-</body></html>
+TGBOX_README = """
+# Awesome Telegram
+
+## 🔥 Most popular
+
+| Name | Category | Size | About |
+| --- | --- | ---: | --- |
+| [Spam Info Bot](https://tgbox.cc/en/detail/spambot/) ✔️ | bot · Utilities | 35.5M | The official Spam Info Bot. |
+
+## 🆕 Recently added
+
+| Name | Category | Listed | About |
+| --- | --- | ---: | --- |
+| [Sticker Maker](https://tgbox.cc/en/detail/photostickermakerbot/) | bot · Stickers & Emoji | 2026-12-04 | Turn one photo into a personal Telegram sticker pack. |
+| [Cool Quiz](https://tgbox.cc/en/detail/coolquiz_bot/) | bot · Games & Fun | 2026-12-03 | A quiz bot for groups. |
+| [Single Game Collection](https://tgbox.cc/en/detail/danji_game/) | channel · Games | 2026-12-04 | Every day new single-player games. |
+| [Snake Game](https://tgbox.cc/en/detail/snakegamebot/) | bot · Games & Fun | 2026-12-02 | Play snake inside Telegram. |
+| [Cool Quiz](https://tgbox.cc/en/detail/coolquiz_bot/) | bot · Games & Fun | 2026-12-03 | Duplicate row, same slug. |
+| [Hyphen Bot](https://tgbox.cc/en/detail/my-cool-bot/) | bot · Utilities | 2026-12-01 | Slug with a hyphen is not a Telegram username. |
+| [Bad Date Bot](https://tgbox.cc/en/detail/baddatebot/) | bot · Utilities | 2026-13-40 | Impossible date, must be skipped. |
+
+## Channels
+
+| Name | Subscribers | About |
+| --- | ---: | --- |
+| [Later Bot](https://tgbox.cc/en/detail/laterbot/) | 1K | After the section ends — must not parse. |
 """
 
 
 def test_parse_new_bots_from_recently_added():
-    bots = universe.parse_new_bots(STOREBOT_HTML, limit=10)
+    bots = universe.parse_new_bots(TGBOX_README, limit=8)
     usernames = [b["username"] for b in bots]
-    assert usernames == ["coolquiz_bot", "snakegamebot"]
+    # Newest first, channel + duplicate + bad-date rows dropped.
+    assert usernames == [
+        "photostickermakerbot",
+        "coolquiz_bot",
+        "snakegamebot",
+        "my-cool-bot",
+    ]
     assert all(b["kind"] == "bot" for b in bots)
-    assert bots[0]["name"] == "Coolquiz"
+    assert bots[0]["name"] == "Sticker Maker"
+    assert bots[0]["category"] == "Stickers & Emoji"
+    assert bots[0]["desc"].startswith("Turn one photo")
+    assert "https://t.me/photostickermakerbot" in universe.format_entry(bots[0])
+    # Hyphen slug: not a valid Telegram username -> TGbox detail link.
+    assert bots[-1].get("url") == "https://tgbox.cc/en/detail/my-cool-bot/"
+    assert "tgbox.cc/en/detail/my-cool-bot" in universe.format_entry(bots[-1])
+    assert "t.me/my-cool-bot" not in universe.format_entry(bots[-1])
 
 
-def test_parse_new_bots_empty_html():
+def test_parse_new_bots_empty_text():
     assert universe.parse_new_bots("") == []
-    assert universe.parse_new_bots("<html></html>") == []
+    assert universe.parse_new_bots("# Awesome Telegram\n\nNo table here.\n") == []
+    assert universe.parse_new_bots(None) == []
 
 
 def test_fetch_new_bots_ok():
-    client = FakeHttpClient(html=STOREBOT_HTML)
+    client = FakeHttpClient(html=TGBOX_README)
     bots = run(universe.fetch_new_bots(client))
-    assert [b["username"] for b in bots] == ["coolquiz_bot", "snakegamebot"]
-    assert client.calls and client.calls[0].startswith("https://storebot.me")
+    assert [b["username"] for b in bots] == [
+        "photostickermakerbot",
+        "coolquiz_bot",
+        "snakegamebot",
+        "my-cool-bot",
+    ]
+    assert client.calls and client.calls[0].startswith(
+        "https://raw.githubusercontent.com/TGrpg/awesome-telegram"
+    )
 
 
 def test_fetch_new_bots_failed_fetch_graceful():
@@ -239,13 +279,13 @@ def test_dispatch_new_ok_and_failed():
         commands.dispatch_update(
             {"message": {"chat": {"id": 1}, "text": "/new"}},
             api,
-            _ctx(FakeHttpClient(html=STOREBOT_HTML)),
+            _ctx(FakeHttpClient(html=TGBOX_README)),
         )
     )
     # Wait note + results.
     assert len(api.sent) == 2
     assert "dhoond raha hoon" in api.sent[0]["text"]
-    assert "coolquiz_bot" in api.sent[1]["text"]
+    assert "photostickermakerbot" in api.sent[1]["text"]
     assert "https://t.me/snakegamebot" in api.sent[1]["text"]
 
     api = FakeApi()
@@ -257,7 +297,7 @@ def test_dispatch_new_ok_and_failed():
         )
     )
     assert len(api.sent) == 2
-    assert "nahi khula" in api.sent[1]["text"]
+    assert "nahi khuli" in api.sent[1]["text"]
 
 
 def test_help_and_start_mention_universe():
